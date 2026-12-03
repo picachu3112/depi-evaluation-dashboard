@@ -1,15 +1,191 @@
 import streamlit as st
-import plotly.express as px
-import plotly.graph_objects as go
+from streamlit_echarts import st_echarts, JsCode
 from utils.data_loader import load_evaluation_data
 import pandas as pd
-from sklearn.metrics import confusion_matrix
 from sklearn.metrics import (
+    confusion_matrix,
     roc_curve,
     auc,
     precision_recall_curve,
     average_precision_score
 )
+
+
+def render_grouped_bar_chart(
+    categories,
+    series,
+    key,
+    height="480px",
+    percent=False,
+    x_rotate=0,
+    label_precision=None
+):
+    """Render a consistently formatted grouped bar chart."""
+
+    palette = ["#3B9AE8", "#91C982", "#A78BFA", "#F59E0B", "#F08A8A"]
+
+    # Default precision: 1 decimal for percentages, 2 for other values
+    precision = label_precision if label_precision is not None else (
+        1 if percent else 2
+    )
+
+    chart_series = []
+
+    for index, item in enumerate(series):
+
+        values = item["data"]
+
+        if percent:
+            values = [
+                float(value) * 100 if pd.notna(value) else None
+                for value in values
+            ]
+        else:
+            values = [
+                float(value) if pd.notna(value) else None
+                for value in values
+            ]
+
+        label_formatter = JsCode(
+            f"""
+            function(params) {{
+                if (params.value === null || params.value === undefined) {{
+                    return '';
+                }}
+                return Number(params.value).toFixed({precision}){' + "%" ' if percent else ''};
+            }}
+            """
+        )
+
+        chart_series.append({
+            "name": item["name"],
+            "type": "bar",
+            "data": values,
+            "barMaxWidth": 42,
+
+            "itemStyle": {
+                "color": palette[index % len(palette)],
+                "borderRadius": [5, 5, 0, 0]
+            },
+
+            "label": {
+                "show": True,
+                "position": "top",
+                "color": "#E2E8F0",
+                "fontSize": 10,
+                "formatter": label_formatter
+            }
+        })
+
+    options = {
+        "backgroundColor": "transparent",
+
+        "tooltip": {
+            "trigger": "axis",
+            "axisPointer": {
+                "type": "shadow"
+            },
+            "valueFormatter": JsCode(
+                "function(value) { return Number(value).toFixed(4)" +
+                (" + '%'; }" if percent else "; }")
+            )
+        },
+
+        "legend": {
+            "data": [item["name"] for item in series],
+            "textStyle": {
+                "color": "#CBD5E1"
+            },
+            "top": 8
+        },
+
+        "grid": {
+            "left": "4%",
+            "right": "4%",
+            "bottom": "22%",
+            "top": "18%",
+            "containLabel": True
+        },
+
+        "xAxis": {
+            "type": "category",
+            "data": list(categories),
+
+            "axisLabel": {
+                "color": "#CBD5E1",
+                "interval": 0,
+                "rotate": 0,
+                "align": "center",
+                "width": 105,
+                "overflow": "break",
+                "lineHeight": 14
+            },
+
+            "axisLine": {
+                "lineStyle": {
+                    "color": "#475569"
+                }
+            }
+        },
+
+        "yAxis": {
+            "type": "value",
+            "min": 0,
+            **({"max": 100} if percent else {}),
+
+            "axisLabel": {
+                "color": "#94A3B8",
+                "formatter": "{value}%" if percent else "{value}"
+            },
+
+            "splitLine": {
+                "lineStyle": {
+                    "color": "#334155"
+                }
+            }
+        },
+
+        "series": chart_series
+    }
+
+    st_echarts(
+        options=options,
+        height=height,
+        key=key
+    )
+
+def render_horizontal_bar_chart(categories, values, key, height="400px"):
+    """Render a horizontal ranking chart with Apache ECharts."""
+    options = {
+        "backgroundColor": "transparent",
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "shadow"}},
+        "grid": {"left": "4%", "right": "8%", "bottom": "5%", "top": "5%", "containLabel": True},
+        "xAxis": {
+            "type": "value",
+            "min": 0,
+            "max": max(values) + 1 if values else 1,
+            "interval": 1,
+            "name": "Overall Rank",
+            "axisLabel": {"color": "#CBD5E1"},
+            "splitLine": {"lineStyle": {"color": "#334155"}}
+        },
+        "yAxis": {
+            "type": "category",
+            "inverse": True,
+            "data": list(categories),
+            "axisLabel": {"color": "#CBD5E1"},
+            "axisLine": {"lineStyle": {"color": "#475569"}}
+        },
+        "series": [{
+            "name": "Overall Rank",
+            "type": "bar",
+            "data": list(values),
+            "barMaxWidth": 30,
+            "itemStyle": {"color": "#3B9AE8", "borderRadius": [0, 5, 5, 0]},
+            "label": {"show": True, "position": "right", "color": "#F1F5F9", "formatter": "{c}"}
+        }]
+    }
+    st_echarts(options=options, height=height, key=key)
 
 
 # ==========================================
@@ -44,10 +220,18 @@ st.markdown("""
         padding-right: 3rem;
     }
 
-    /* Sidebar */
+    /* ==========================================
+       SIDEBAR DESIGN
+    ========================================== */
+
+    /* Sidebar Background */
     [data-testid="stSidebar"] {
-        background-color: #1E2B3E;
-        border-right: 1px solid #334155;
+        background: linear-gradient(
+            180deg,
+            #172337 0%,
+            #111B2B 100%
+        );
+        border-right: 1px solid #26364D;
     }
 
     [data-testid="stSidebar"] > div:first-child {
@@ -63,56 +247,80 @@ st.markdown("""
     }
 
     [data-testid="stSidebar"] [data-testid="stCaptionContainer"] {
-        color: #A8B6C8;
+        color: #94A3B8;
         padding-left: 5px;
     }
 
-    /* Navigation Container */
-    [data-testid="stSidebar"] [data-testid="stRadio"] {
-        margin-top: 12px;
-    }
 
-    [data-testid="stSidebar"] [data-testid="stRadio"] > label {
-        display: none;
-    }
+/* Sidebar Navigation Buttons */
+[data-testid="stSidebar"] [data-testid="stButton"] {
+    width: 100%;
+    margin-top: 7px;
+}
 
-    /* Navigation Items */
-    [data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] {
-        gap: 8px;
-    }
+[data-testid="stSidebar"] [data-testid="stButton"] > button {
+    width: 100%;
+    min-height: 48px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
 
-    [data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label {
-        background-color: transparent;
-        border: 1px solid transparent;
-        border-radius: 9px;
-        padding: 10px 13px;
-        margin: 0;
-        transition: all 0.2s ease;
-    }
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 10px;
 
-    /* Hide Radio Circle */
-    [data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label > div:first-child {
-        display: none;
-    }
+    padding: 10px 14px;
 
-    /* Navigation Text */
-    [data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label p {
-        color: #CBD5E1;
-        font-size: 15px;
-        font-weight: 500;
-    }
+    color: #AFC0D4;
+    font-size: 14px;
+    font-weight: 500;
+
+    transition: all 0.25s ease;
+}
+
+/* Hover Effect */
+[data-testid="stSidebar"] [data-testid="stButton"] > button:hover {
+    background-color: #263850;
+    border-color: #416487;
+    color: #FFFFFF;
+    transform: translateX(5px);
+}
+
+/* Active Button */
+[data-testid="stSidebar"] [data-testid="stButton"] > button[data-testid="stBaseButton-primary"] {
+    background: linear-gradient(90deg, #28496B, #233B57);
+    border: 1px solid #416487;
+    color: #FFFFFF;
+    font-weight: 700;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.15);
+}
+
+/* Smooth Focus */
+[data-testid="stSidebar"] [data-testid="stButton"] > button:focus-visible {
+    outline: 2px solid #60A5FA;
+    outline-offset: 2px;
+}
+
 
     /* Hover Effect */
     [data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label:hover {
-        background-color: #293B52;
+        background-color: #263850;
+        border-color: #354B66;
+        transform: translateX(3px);
     }
 
-    /* Selected Navigation Item */
+    /* Active Navigation Button */
     [data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label:has(input:checked) {
-        background-color: #40536B;
-        border-color: #526981;
+        background: linear-gradient(
+            90deg,
+            #28496B,
+            #233B57
+        );
+        border: 1px solid #416487;
+        box-shadow: 0 3px 12px rgba(0, 0, 0, 0.15);
     }
 
+    /* Active Navigation Text */
     [data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] label:has(input:checked) p {
         color: #FFFFFF;
         font-weight: 700;
@@ -185,39 +393,51 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 
+
 # ==========================================
 # SIDEBAR
 # ==========================================
 
 with st.sidebar:
 
-    st.markdown("## 📊 ML Dashboard")
-
+    st.markdown("## 📊 Model Evaluation")
     st.caption("Model Evaluation Platform")
-
     st.divider()
 
     st.markdown(
-        '<p class="nav-title">MAIN MENU</p>',
+        '<p class="nav-title">PAGES</p>',
         unsafe_allow_html=True
     )
 
-    selected_page = st.radio(
-        "Navigation",
-        [
-            "Overview",
-            "Model Comparison",
-            "Confusion Matrix",
-            "ROC & PR Curves",
-            "Error Analysis"
-        ],
-        label_visibility="collapsed"
-    )
+    pages = [
+        "Overview",
+        "Model Comparison",
+        "Confusion Matrix",
+        "ROC & PR Curves",
+        "Error Analysis"
+    ]
+
+    if "selected_page" not in st.session_state:
+        st.session_state.selected_page = "Overview"
+
+    for page in pages:
+        if st.button(
+            page,
+            key=f"nav_{page}",
+            use_container_width=True,
+            type=(
+                "primary"
+                if st.session_state.selected_page == page
+                else "secondary"
+            )
+        ):
+            st.session_state.selected_page = page
+            st.rerun()
+
+    selected_page = st.session_state.selected_page
 
     st.divider()
-
     st.caption("DEPI Machine Learning Project")
-    st.caption("Version 1.0")
 
 
 # ==========================================
@@ -225,16 +445,10 @@ with st.sidebar:
 # ==========================================
 
 st.markdown(
-    '<div class="main-title">ML Evaluation Dashboard</div>',
+    '<div class="main-title">Models Evaluation</div>',
     unsafe_allow_html=True
 )
 
-st.markdown(
-    '<div class="subtitle">'
-    'Evaluate, compare, and analyze machine learning models.'
-    '</div>',
-    unsafe_allow_html=True
-)
 
 st.divider()
 
@@ -263,13 +477,14 @@ best_auc = comparison["AUC"].max()
 best_f1 = comparison["F1"].max()
 
 
+
 # ==========================================
 # OVERVIEW PAGE
 # ==========================================
 
 if selected_page == "Overview":
 
-    st.info(f"You are currently viewing: {selected_page}")
+
 
     st.subheader("Performance Overview")
 
@@ -301,60 +516,39 @@ if selected_page == "Overview":
 
     st.divider()
 
-    # Model Performance Comparison
+    # ------------------------------------------
+    # MODEL PERFORMANCE COMPARISON
+    # ------------------------------------------
 
     st.subheader("Model Performance Comparison")
 
-    performance_data = comparison.melt(
-        id_vars="Model",
-        value_vars=["Accuracy", "AUC", "F1"],
-        var_name="Metric",
-        value_name="Score"
-    )
-
-    fig = px.bar(
-        performance_data,
-        x="Model",
-        y="Score",
-        color="Metric",
-        barmode="group",
-        title="Performance Metrics Across Models",
-        text_auto=".2%",
-        color_discrete_sequence=[
-            "#3B9AE8",
-            "#91C982",
-            "#A78BFA"
-        ]
-    )
-
-    fig.update_layout(
-        template="plotly_dark",
-        paper_bgcolor="#0E1117",
-        plot_bgcolor="#0E1117",
-        font=dict(
-            color="#F1F5F9",
-            family="Arial"
-        ),
-        yaxis=dict(
-            range=[0, 1],
-            gridcolor="#334155"
-        ),
-        xaxis=dict(
-            gridcolor="#334155"
-        ),
-        legend_title="Evaluation Metric",
-        margin=dict(t=60, b=40),
-        hovermode="x unified"
-    )
-
-    st.plotly_chart(
-        fig,
-        use_container_width=True
+    render_grouped_bar_chart(
+        categories=comparison["Model"].tolist(),
+        series=[
+            {
+                "name": "Accuracy",
+                "data": comparison["Accuracy"].tolist()
+            },
+            {
+                "name": "AUC",
+                "data": comparison["AUC"].tolist()
+            },
+            {
+                "name": "F1",
+                "data": comparison["F1"].tolist()
+            }
+        ],
+        key="overview_model_performance",
+        height="480px",
+        percent=True,
+        x_rotate=15
     )
 
     st.divider()
 
-    # Training vs Testing Performance
+    # ------------------------------------------
+    # TRAINING VS TESTING PERFORMANCE
+    # ------------------------------------------
 
     st.subheader("Training vs Testing Performance")
 
@@ -368,45 +562,46 @@ if selected_page == "Overview":
             "F1",
             "Precision",
             "Recall"
-        ]
+        ],
+        key="training_testing_metric"
     )
 
-    fig = px.bar(
-        results,
-        x="Model",
-        y=selected_metric,
-        color="Split",
-        barmode="group",
-        title=f"{selected_metric}: Training vs Testing",
-        text_auto=".2%",
-        color_discrete_sequence=[
-            "#3B9AE8",
-            "#F08A8A"
-        ]
-    )
+    # Keep one category for each model
+    model_names = results["Model"].drop_duplicates().tolist()
 
-    fig.update_layout(
-        template="plotly_dark",
-        paper_bgcolor="#0E1117",
-        plot_bgcolor="#0E1117",
-        font=dict(
-            color="#F1F5F9",
-            family="Arial"
-        ),
-        yaxis=dict(
-            range=[0, 1],
-            gridcolor="#334155"
-        ),
-        xaxis=dict(
-            gridcolor="#334155"
-        ),
-        margin=dict(t=60, b=40),
-        hovermode="x unified"
-    )
+    # Build one aligned data series for each split
+    split_names = results["Split"].dropna().unique().tolist()
 
-    st.plotly_chart(
-        fig,
-        use_container_width=True
+    training_testing_series = []
+
+    for split in split_names:
+
+        split_data = results[
+            results["Split"] == split
+        ].drop_duplicates(
+            subset="Model",
+            keep="first"
+        ).set_index("Model")
+
+        values = (
+            split_data[selected_metric]
+            .reindex(model_names)
+            .tolist()
+        )
+
+        training_testing_series.append({
+            "name": str(split),
+            "data": values
+        })
+
+    render_grouped_bar_chart(
+        categories=model_names,
+        series=training_testing_series,
+        key="overview_training_testing",
+        height="480px",
+        percent=True,
+        x_rotate=0,
+        label_precision=1
     )
 
 
@@ -415,13 +610,6 @@ if selected_page == "Overview":
 # ==========================================
 
 elif selected_page == "Confusion Matrix":
-
-    st.info(
-        "Confusion Matrix values are reconstructed "
-        "from the rounded evaluation metrics."
-    )
-
-    st.subheader("Confusion Matrix Analysis")
 
     # Reconstructed Confusion Matrix values
     # Rows: Actual | Columns: Predicted
@@ -488,66 +676,78 @@ elif selected_page == "Confusion Matrix":
     ]
 
 
-    fig = go.Figure(
-        data=go.Heatmap(
-            z=confusion_data,
-            x=["Predicted Non-Churn", "Predicted Churn"],
-            y=["Actual Non-Churn", "Actual Churn"],
+    heatmap_data = [
+        {
+            "name": "TN",
+            "value": [0, 0, matrix["TN"]],
+            "label": {"show": True, "formatter": f'TN\n{matrix["TN"]:,}', "color": "#FFFFFF", "fontSize": 19, "fontWeight": "bold"},
+            "itemStyle": {"borderColor": "#0E1117", "borderWidth": 3}
+        },
+        {
+            "name": "FP",
+            "value": [1, 0, matrix["FP"]],
+            "label": {"show": True, "formatter": f'FP\n{matrix["FP"]:,}', "color": "#FFFFFF", "fontSize": 19, "fontWeight": "bold"},
+            "itemStyle": {"borderColor": "#0E1117", "borderWidth": 3}
+        },
+        {
+            "name": "FN",
+            "value": [0, 1, matrix["FN"]],
+            "label": {"show": True, "formatter": f'FN\n{matrix["FN"]:,}', "color": "#FFFFFF", "fontSize": 19, "fontWeight": "bold"},
+            "itemStyle": {"borderColor": "#0E1117", "borderWidth": 3}
+        },
+        {
+            "name": "TP",
+            "value": [1, 1, matrix["TP"]],
+            "label": {"show": True, "formatter": f'TP\n{matrix["TP"]:,}', "color": "#FFFFFF", "fontSize": 19, "fontWeight": "bold"},
+            "itemStyle": {"borderColor": "#0E1117", "borderWidth": 3}
+        }
+    ]
 
-            text=[
-                [
-                    f'TN<br>{matrix["TN"]:,}',
-                    f'FP<br>{matrix["FP"]:,}'
-                ],
-                [
-                    f'FN<br>{matrix["FN"]:,}',
-                    f'TP<br>{matrix["TP"]:,}'
-                ]
-            ],
+    heatmap_options = {
+        "backgroundColor": "transparent",
+        "tooltip": {
+            "position": "top",
+        
+        },
+        "grid": {"left": "18%", "right": "12%", "top": "10%", "bottom": "18%"},
+        "xAxis": {
+            "type": "category",
+            "data": ["Predicted Non-Churn", "Predicted Churn"],
+            "splitArea": {"show": True},
+            "axisLabel": {"color": "#CBD5E1", "fontSize": 12},
+            "axisLine": {"lineStyle": {"color": "#475569"}}
+        },
+        "yAxis": {
+            "type": "category",
+            "data": ["Actual Non-Churn", "Actual Churn"],
+            "inverse": True,
+            "splitArea": {"show": True},
+            "axisLabel": {"color": "#CBD5E1", "fontSize": 12},
+            "axisLine": {"lineStyle": {"color": "#475569"}}
+        },
+        "visualMap": {
+            "min": 0,
+            "max": max(confusion_data[0] + confusion_data[1]),
+            "calculable": False,
+            "orient": "vertical",
+            "right": "2%",
+            "top": "center",
+            "textStyle": {"color": "#CBD5E1"},
+            "inRange": {"color": ["#1E3A5F", "#2878A5", "#34A0A4"]}
+        },
+        "series": [{
+            "name": "Confusion Matrix",
+            "type": "heatmap",
+            "data": heatmap_data,
+            "label": {"show": True},
+            "emphasis": {"itemStyle": {"shadowBlur": 10, "shadowColor": "rgba(0, 0, 0, 0.5)"}}
+        }]
+    }
 
-            texttemplate="%{text}",
-            textfont=dict(
-                size=20,
-                color="white"
-            ),
-
-            colorscale=[
-                [0, "#1E3A5F"],
-                [0.5, "#2878A5"],
-                [1, "#34A0A4"]
-            ],
-
-            xgap=3,
-            ygap=3,
-
-            showscale=True,
-
-            hovertemplate=(
-                "Actual: %{y}<br>"
-                "Predicted: %{x}<br>"
-                "Count: %{z:,}"
-                "<extra></extra>"
-            )
-        )
-    )
-
-    fig.update_layout(
-        template="plotly_dark",
-        paper_bgcolor="#0E1117",
-        plot_bgcolor="#0E1117",
-        font=dict(
-            color="#F1F5F9",
-            family="Arial"
-        ),
-        xaxis_title="Predicted Label",
-        yaxis_title="Actual Label",
-        margin=dict(t=40, b=50, l=50, r=30),
-        height=480
-    )
-
-    st.plotly_chart(
-        fig,
-        use_container_width=True
+    st_echarts(
+        options=heatmap_options,
+        height="480px",
+        key="confusion_matrix_heatmap"
     )
 
 
@@ -626,18 +826,6 @@ elif selected_page == "Confusion Matrix":
     - **True Positive (TP):** Customers correctly predicted as Churn.
     """)
 
-    st.warning(
-        "These values are reconstructed estimates, not original "
-        "per-customer predictions. Use them for an approximate "
-        "Confusion Matrix visualization, not as an exact record "
-        "of the model's predictions."
-    )
-
-
-# ==========================================
-# OTHER PAGES - COMING SOON
-# ==========================================
-
 
 # ==========================================
 # MODEL COMPARISON PAGE
@@ -645,7 +833,7 @@ elif selected_page == "Confusion Matrix":
 
 elif selected_page == "Model Comparison":
 
-    st.info("Compare all machine learning models across different evaluation metrics.")
+
 
     st.subheader("Model Performance Comparison")
 
@@ -669,60 +857,26 @@ elif selected_page == "Model Comparison":
 
     if selected_metrics:
 
-        performance_data = comparison.melt(
-            id_vars="Model",
-            value_vars=selected_metrics,
-            var_name="Metric",
-            value_name="Score"
-        )
-
-        fig = px.bar(
-            performance_data,
-            x="Model",
-            y="Score",
-            color="Metric",
-            barmode="group",
-            title="Performance Metrics Across Models",
-            text_auto=".2%",
-            color_discrete_sequence=[
-                "#3B9AE8",
-                "#91C982",
-                "#A78BFA",
-                "#F59E0B",
-                "#F08A8A"
-            ]
-        )
-
-        fig.update_layout(
-            template="plotly_dark",
-            paper_bgcolor="#0E1117",
-            plot_bgcolor="#0E1117",
-            font=dict(
-                color="#F1F5F9",
-                family="Arial"
-            ),
-            yaxis=dict(
-                range=[0, 1],
-                gridcolor="#334155"
-            ),
-            xaxis=dict(
-                gridcolor="#334155"
-            ),
-            legend_title="Metric",
-            margin=dict(t=60, b=40),
-            hovermode="x unified"
-        )
-
-        st.plotly_chart(
-            fig,
-            use_container_width=True
+        render_grouped_bar_chart(
+            categories=comparison["Model"].tolist(),
+            series=[
+                {
+                    "name": metric,
+                    "data": comparison[metric].tolist()
+                }
+                for metric in selected_metrics
+            ],
+            key="comparison_selected_metrics",
+            height="480px",
+            percent=True,
+            x_rotate=0,
+            label_precision=1
         )
 
     else:
         st.warning("Please select at least one metric.")
 
     st.divider()
-
     # ------------------------------------------
     # OVERALL MODEL RANKING
     # ------------------------------------------
@@ -734,47 +888,11 @@ elif selected_page == "Model Comparison":
         ascending=True
     )
 
-    fig = px.bar(
-        ranking_data,
-        x="Overall rank",
-        y="Model",
-        orientation="h",
-        color="Overall rank",
-        text="Overall rank",
-        title="Models Ranked by Overall Performance",
-        color_continuous_scale=[
-            "#34D399",
-            "#3B9AE8",
-            "#F59E0B",
-            "#F08A8A"
-        ]
-    )
-
-    fig.update_layout(
-        template="plotly_dark",
-        paper_bgcolor="#0E1117",
-        plot_bgcolor="#0E1117",
-        font=dict(
-            color="#F1F5F9",
-            family="Arial"
-        ),
-        xaxis=dict(
-            title="Overall Rank",
-            dtick=1,
-            gridcolor="#334155"
-        ),
-        yaxis=dict(
-            title="Model",
-            autorange="reversed"
-        ),
-        coloraxis_showscale=False,
-        margin=dict(t=60, b=40),
-        height=400
-    )
-
-    st.plotly_chart(
-        fig,
-        use_container_width=True
+    render_horizontal_bar_chart(
+        categories=ranking_data["Model"].tolist(),
+        values=ranking_data["Overall rank"].astype(float).tolist(),
+        key="overall_model_ranking",
+        height="400px"
     )
 
     st.divider()
@@ -785,52 +903,16 @@ elif selected_page == "Model Comparison":
 
     st.subheader("Training vs Prediction Time")
 
-    time_data = comparison.melt(
-        id_vars="Model",
-        value_vars=[
-            "Fit time (s)",
-            "Predict time (s)"
+    render_grouped_bar_chart(
+        categories=comparison["Model"].tolist(),
+        series=[
+            {"name": "Fit time (s)", "data": comparison["Fit time (s)"].tolist()},
+            {"name": "Predict time (s)", "data": comparison["Predict time (s)"].tolist()}
         ],
-        var_name="Time Type",
-        value_name="Time (seconds)"
-    )
-
-    fig = px.bar(
-        time_data,
-        x="Model",
-        y="Time (seconds)",
-        color="Time Type",
-        barmode="group",
-        text_auto=".2f",
-        title="Model Training and Prediction Time",
-        color_discrete_sequence=[
-            "#3B9AE8",
-            "#F59E0B"
-        ]
-    )
-
-    fig.update_layout(
-        template="plotly_dark",
-        paper_bgcolor="#0E1117",
-        plot_bgcolor="#0E1117",
-        font=dict(
-            color="#F1F5F9",
-            family="Arial"
-        ),
-        yaxis=dict(
-            title="Time (seconds)",
-            gridcolor="#334155"
-        ),
-        xaxis=dict(
-            gridcolor="#334155"
-        ),
-        margin=dict(t=60, b=40),
-        hovermode="x unified"
-    )
-
-    st.plotly_chart(
-        fig,
-        use_container_width=True
+        key="training_prediction_time",
+        height="460px",
+        percent=False,
+        x_rotate=15
     )
 
     st.divider()
@@ -841,54 +923,16 @@ elif selected_page == "Model Comparison":
 
     st.subheader("Cross Validation vs Test Performance")
 
-    cv_data = comparison[
-        ["Model", "Train CV Accuracy", "Accuracy"]
-    ].melt(
-        id_vars="Model",
-        value_vars=[
-            "Train CV Accuracy",
-            "Accuracy"
+    render_grouped_bar_chart(
+        categories=comparison["Model"].tolist(),
+        series=[
+            {"name": "Train CV Accuracy", "data": comparison["Train CV Accuracy"].tolist()},
+            {"name": "Test Accuracy", "data": comparison["Accuracy"].tolist()}
         ],
-        var_name="Evaluation",
-        value_name="Accuracy Score"
-    )
-
-    fig = px.bar(
-        cv_data,
-        x="Model",
-        y="Accuracy Score",
-        color="Evaluation",
-        barmode="group",
-        text_auto=".2%",
-        title="Cross Validation vs Test Accuracy",
-        color_discrete_sequence=[
-            "#3B9AE8",
-            "#F08A8A"
-        ]
-    )
-
-    fig.update_layout(
-        template="plotly_dark",
-        paper_bgcolor="#0E1117",
-        plot_bgcolor="#0E1117",
-        font=dict(
-            color="#F1F5F9",
-            family="Arial"
-        ),
-        yaxis=dict(
-            range=[0, 1],
-            gridcolor="#334155"
-        ),
-        xaxis=dict(
-            gridcolor="#334155"
-        ),
-        margin=dict(t=60, b=40),
-        hovermode="x unified"
-    )
-
-    st.plotly_chart(
-        fig,
-        use_container_width=True
+        key="cv_vs_test_performance",
+        height="460px",
+        percent=True,
+        x_rotate=15
     )
 
     st.divider()
@@ -982,10 +1026,6 @@ elif selected_page == "Model Comparison":
 
 elif selected_page == "ROC & PR Curves":
 
-    st.info(
-        "Explore model performance using interactive "
-        "ROC and Precision-Recall curves."
-    )
 
     # ------------------------------------------
     # LOAD ORIGINAL PREDICTION SCORES
@@ -1033,7 +1073,8 @@ elif selected_page == "ROC & PR Curves":
 
     else:
 
-        fig = go.Figure()
+        curve_series = []
+        curve_colors = ["#3B9AE8", "#91C982", "#A78BFA", "#F59E0B", "#F08A8A"]
 
         # ------------------------------------------
         # ROC CURVE
@@ -1041,7 +1082,7 @@ elif selected_page == "ROC & PR Curves":
 
         if curve_type == "ROC Curve":
 
-            for model in selected_models:
+            for index, model in enumerate(selected_models):
 
                 scores = curve_data[model]
 
@@ -1052,42 +1093,27 @@ elif selected_page == "ROC & PR Curves":
 
                 model_auc = auc(fpr, tpr)
 
-                fig.add_trace(
-                    go.Scatter(
-                        x=fpr,
-                        y=tpr,
-                        mode="lines",
-                        name=f"{model} (AUC = {model_auc:.4f})",
-                        hovertemplate=(
-                            "False Positive Rate: %{x:.4f}<br>"
-                            "True Positive Rate: %{y:.4f}"
-                            "<extra></extra>"
-                        )
-                    )
-                )
+                curve_series.append({
+                    "name": f"{model} (AUC = {model_auc:.4f})",
+                    "type": "line",
+                    "data": [[float(x), float(y)] for x, y in zip(fpr, tpr)],
+                    "showSymbol": False,
+                    "symbol": "none",
+                    "lineStyle": {"width": 3, "color": curve_colors[index % len(curve_colors)]},
+                    "emphasis": {"focus": "series"}
+                })
 
-            # Random Classifier Baseline
+            curve_series.append({
+                "name": "Random Classifier",
+                "type": "line",
+                "data": [[0, 0], [1, 1]],
+                "showSymbol": False,
+                "lineStyle": {"color": "#94A3B8", "type": "dashed", "width": 2}
+            })
 
-            fig.add_trace(
-                go.Scatter(
-                    x=[0, 1],
-                    y=[0, 1],
-                    mode="lines",
-                    name="Random Classifier",
-                    line=dict(
-                        color="gray",
-                        dash="dash"
-                    )
-                )
-            )
-
-            fig.update_layout(
-                title="ROC Curve Comparison",
-                xaxis_title="False Positive Rate",
-                yaxis_title="True Positive Rate",
-                xaxis=dict(range=[0, 1]),
-                yaxis=dict(range=[0, 1])
-            )
+            chart_title = "ROC Curve Comparison"
+            x_axis_name = "False Positive Rate"
+            y_axis_name = "True Positive Rate"
 
         # ------------------------------------------
         # PRECISION-RECALL CURVE
@@ -1095,7 +1121,7 @@ elif selected_page == "ROC & PR Curves":
 
         else:
 
-            for model in selected_models:
+            for index, model in enumerate(selected_models):
 
                 scores = curve_data[model]
 
@@ -1109,79 +1135,79 @@ elif selected_page == "ROC & PR Curves":
                     scores
                 )
 
-                fig.add_trace(
-                    go.Scatter(
-                        x=recall,
-                        y=precision,
-                        mode="lines",
-                        name=f"{model} (AP = {avg_precision:.4f})",
-                        hovertemplate=(
-                            "Recall: %{x:.4f}<br>"
-                            "Precision: %{y:.4f}"
-                            "<extra></extra>"
+                curve_series.append({
+                    "name": f"{model} (AP = {avg_precision:.4f})",
+                    "type": "line",
+                    "data": [[float(x), float(y)] for x, y in zip(recall, precision)],
+                    "showSymbol": False,
+                    "symbol": "none",
+                    "lineStyle": {"width": 3, "color": curve_colors[index % len(curve_colors)]},
+                    "emphasis": {"focus": "series"}
+                })
+
+            baseline = float(actual.mean())
+
+            curve_series.append({
+                "name": "Random Classifier",
+                "type": "line",
+                "data": [[0, baseline], [1, baseline]],
+                "showSymbol": False,
+                "lineStyle": {"color": "#94A3B8", "type": "dashed", "width": 2}
+            })
+
+            chart_title = "Precision-Recall Curve Comparison"
+            x_axis_name = "Recall"
+            y_axis_name = "Precision"
+
+        curve_options = {
+            "backgroundColor": "transparent",
+            "title": {
+                "text": chart_title,
+                "left": "center",
+                "textStyle": {"color": "#F1F5F9", "fontSize": 17, "fontWeight": "bold"}
+            },
+            "tooltip": {"trigger": "axis", "axisPointer": {"type": "cross"}},"tooltip": {
+            "trigger": "axis",
+                "axisPointer": {
+                "type": "cross"
+                    },
+            "valueFormatter": JsCode(
+            "function(value) { return Number(value).toFixed(4); }"
                         )
-                    )
-                )
+                        },
+            "legend": {
+                "type": "scroll",
+                "top": 38,
+                "textStyle": {"color": "#CBD5E1"}
+            },
+            "grid": {"left": "8%", "right": "5%", "bottom": "18%", "top": "18%", "containLabel": True},
+            "xAxis": {
+                "type": "value",
+                "min": 0,
+                "max": 1,
+                "name": x_axis_name,
+                "nameLocation": "middle",
+                "nameGap": 32,
+                "axisLabel": {"color": "#CBD5E1", "formatter": "{value}"},
+                "splitLine": {"lineStyle": {"color": "#334155"}}
+            },
+            "yAxis": {
+                "type": "value",
+                "min": 0,
+                "max": 1,
+                "name": y_axis_name,
+                "nameLocation": "middle",
+                "nameGap": 42,
+                "axisLabel": {"color": "#CBD5E1", "formatter": "{value}"},
+                "splitLine": {"lineStyle": {"color": "#334155"}}
+            },
+            "series": curve_series
+        }
 
-            # Random Classifier Baseline
-
-            baseline = actual.mean()
-
-            fig.add_trace(
-                go.Scatter(
-                    x=[0, 1],
-                    y=[baseline, baseline],
-                    mode="lines",
-                    name="Random Classifier",
-                    line=dict(
-                        color="gray",
-                        dash="dash"
-                    )
-                )
-            )
-
-            fig.update_layout(
-                title="Precision-Recall Curve Comparison",
-                xaxis_title="Recall",
-                yaxis_title="Precision",
-                xaxis=dict(range=[0, 1]),
-                yaxis=dict(range=[0, 1])
-            )
-
-        # ------------------------------------------
-        # COMMON CHART DESIGN
-        # ------------------------------------------
-
-        fig.update_layout(
-            template="plotly_dark",
-            paper_bgcolor="#0E1117",
-            plot_bgcolor="#0E1117",
-            font=dict(
-                color="#F1F5F9",
-                family="Arial"
-            ),
-            legend_title="Models",
-            hovermode="closest",
-            margin=dict(
-                t=70,
-                b=50,
-                l=50,
-                r=30
-            ),
-            height=600
-        )
-
-        fig.update_xaxes(
-            gridcolor="#334155"
-        )
-
-        fig.update_yaxes(
-            gridcolor="#334155"
-        )
-
-        st.plotly_chart(
-            fig,
-            use_container_width=True
+        st_echarts(
+            options=curve_options,
+            height="600px",
+            key="roc_pr_curve_chart"
         )
 
     st.divider()
@@ -1220,10 +1246,7 @@ elif selected_page == "ROC & PR Curves":
 
 elif selected_page == "Error Analysis":
 
-    st.info(
-        "Analyze incorrect predictions and explore "
-        "the characteristics of misclassified customers."
-    )
+
 
     # LOAD DATA
     curve_data = pd.read_csv("data/roc_pr_scores.csv")
@@ -1320,32 +1343,57 @@ elif selected_page == "Error Analysis":
 
     error_counts.columns = ["Error Type", "Count"]
 
-    fig = px.bar(
-        error_counts,
-        x="Error Type",
-        y="Count",
-        color="Error Type",
-        text="Count",
-        title=f"{selected_model} - Prediction Outcomes"
+    error_palette = {
+        "True Positive": "#34D399",
+        "True Negative": "#3B9AE8",
+        "False Positive": "#F59E0B",
+        "False Negative": "#F08A8A"
+    }
+
+    error_options = {
+        "backgroundColor": "transparent",
+        "title": {
+            "text": f"{selected_model} - Prediction Outcomes",
+            "left": "center",
+            "textStyle": {"color": "#F1F5F9", "fontSize": 16, "fontWeight": "bold"}
+        },
+        "tooltip": {"trigger": "axis", "axisPointer": {"type": "shadow"}},
+        "grid": {"left": "5%", "right": "5%", "bottom": "12%", "top": "18%", "containLabel": True},
+        "xAxis": {
+            "type": "category",
+            "data": error_counts["Error Type"].tolist(),
+            "axisLabel": {
+                            "color": "#CBD5E1",
+                            "interval": 0,
+                            "rotate": 0,
+                            "width": 100,
+                            "overflow": "break",
+                            "lineHeight": 14
+                        },
+            "axisLine": {"lineStyle": {"color": "#475569"}}
+        },
+        "yAxis": {
+            "type": "value",
+            "axisLabel": {"color": "#94A3B8"},
+            "splitLine": {"lineStyle": {"color": "#334155"}}
+        },
+        "series": [{
+            "name": "Customers",
+            "type": "bar",
+            "barMaxWidth": 65,
+            "data": [
+                {"value": int(row["Count"]), "itemStyle": {"color": error_palette.get(row["Error Type"], "#3B9AE8"), "borderRadius": [5, 5, 0, 0]}}
+                for _, row in error_counts.iterrows()
+            ],
+            "label": {"show": True, "position": "top", "color": "#F1F5F9", "formatter": "{c}"}
+        }]
+    }
+
+    st_echarts(
+        options=error_options,
+        height="450px",
+        key="error_type_distribution"
     )
-
-    fig.update_traces(
-        textposition="outside",
-        texttemplate="%{text:,}"
-    )
-
-    fig.update_layout(
-        template="plotly_dark",
-        paper_bgcolor="#0E1117",
-        plot_bgcolor="#0E1117",
-        font=dict(color="#F1F5F9", family="Arial"),
-        showlegend=False,
-        height=450
-    )
-
-    fig.update_yaxes(gridcolor="#334155")
-
-    st.plotly_chart(fig, use_container_width=True)
 
         # MISCLASSIFIED CUSTOMERS
 
